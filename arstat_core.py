@@ -55,11 +55,11 @@ def read_table_bytes(raw: bytes, filename: str = "") -> pd.DataFrame:
         return pd.read_excel(BytesIO(raw))
     try:
         return pd.read_csv(BytesIO(raw), encoding="utf-8")
-    except UnicodeDecodeError:
+    except (UnicodeDecodeError, pd.errors.ParserError):
         pass
     try:
         return pd.read_csv(BytesIO(raw), encoding="cp1252")
-    except UnicodeDecodeError as exc:
+    except (UnicodeDecodeError, pd.errors.ParserError) as exc:
         raise ValueError(
             "the file is not a readable text CSV; it could not be decoded as UTF-8 or Windows-1252"
         ) from exc
