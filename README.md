@@ -1,6 +1,6 @@
 # ARStat v1.3.2
 
-[![Tests](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml/badge.svg)](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml)
+[![Tests](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml?query=branch%3Amain)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://arstat-jm7varr6fck8uajj4lgs6t.streamlit.app/)
 
 **Live app:** [https://arstat-jm7varr6fck8uajj4lgs6t.streamlit.app/](https://arstat-jm7varr6fck8uajj4lgs6t.streamlit.app/)
