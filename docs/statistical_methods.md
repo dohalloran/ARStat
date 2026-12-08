@@ -63,6 +63,12 @@ IC50 is the dose corresponding to the midpoint between the fitted lower and uppe
 
 For motility, the result is a motility-inhibition IC50 under the imported activity definition and normalization. It should not be interpreted automatically as a lethal-concentration endpoint.
 
+### Fit-quality diagnostics
+
+ARStat reports descriptive QC diagnostics for each fitted curve without changing or rejecting the fitted model. It flags an IC50 outside the tested positive-dose range, Hill slope on a fitting bound, normalized response observations outside 0–1, and absence of any positive dose whose mean response lies within the central 20–80% of the fitted asymptote span. Bottom and Top bound status are also reported. A converged optimizer therefore does not imply that the midpoint is biologically well constrained.
+
+For normalized data, observations outside 0–1 are retained rather than clipped, while the fitted asymptotes remain bounded to 0–1. Consequently, the ARStat midpoint can differ from an otherwise similar unconstrained 4PL fit when out-of-range observations influence a plateau. This is a model-specification difference, not a data-clipping step.
+
 ## Confidence intervals
 
 When enabled, ARStat estimates percentile 95% IC50 confidence intervals by nonparametric bootstrap resampling of rows within each fitted group. A confidence interval is reported when at least 25% of bootstrap fits converge and at least 20 bootstrap estimates are available.

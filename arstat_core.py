@@ -138,6 +138,20 @@ class FitResult:
     ic50_ci_low: Optional[float] = None
     ic50_ci_high: Optional[float] = None
     ic50_bootstrap_samples: Optional[list[float]] = None
+    min_positive_dose: Optional[float] = None
+    max_positive_dose: Optional[float] = None
+    ic50_within_tested_range: Optional[bool] = None
+    bottom_at_bound: Optional[bool] = None
+    top_at_bound: Optional[bool] = None
+    hill_at_bound: Optional[bool] = None
+    observed_response_outside_0_1: int = 0
+    observed_mean_response_min: Optional[float] = None
+    observed_mean_response_max: Optional[float] = None
+    observed_mean_response_span: Optional[float] = None
+    transition_doses_20_80: Optional[int] = None
+    transition_bracketed: Optional[bool] = None
+    fit_qc_status: str = "Not evaluated"
+    fit_qc_flags: str = ""
 
     def as_dict(self, group_names: Iterable[str]) -> dict:
         out = {name: value for name, value in zip(group_names, self.group_key)}
@@ -153,6 +167,20 @@ class FitResult:
                 "message": self.message,
                 "n_observations": self.n,
                 "unique_doses": self.unique_doses,
+                "min_positive_dose": self.min_positive_dose,
+                "max_positive_dose": self.max_positive_dose,
+                "IC50_within_tested_range": self.ic50_within_tested_range,
+                "bottom_at_bound": self.bottom_at_bound,
+                "top_at_bound": self.top_at_bound,
+                "hill_at_bound": self.hill_at_bound,
+                "observed_response_outside_0_1": self.observed_response_outside_0_1,
+                "observed_mean_response_min": self.observed_mean_response_min,
+                "observed_mean_response_max": self.observed_mean_response_max,
+                "observed_mean_response_span": self.observed_mean_response_span,
+                "transition_doses_20_80": self.transition_doses_20_80,
+                "transition_bracketed": self.transition_bracketed,
+                "fit_qc_status": self.fit_qc_status,
+                "fit_qc_flags": self.fit_qc_flags,
             }
         )
         return out
@@ -263,6 +291,17 @@ def infer_declared_assay(df: pd.DataFrame) -> Optional[str]:
     """Return one recognized assay declared by metadata, or ``None`` if ambiguous."""
     recognized = detect_declared_assays(df)
     return recognized[0] if len(recognized) == 1 else None
+
+
+def looks_like_eha_importer_output(df: pd.DataFrame) -> bool:
+    """Return True for the ARStat EHA Importer's ready-to-analyze schema.
+
+    The companion importer intentionally remains a separate project. This check
+    only improves handoff messaging; the file is still analyzed through ARStat's
+    ordinary raw egg-hatch workflow.
+    """
+    required = {"assay", "group", "drug", "dose", "replicate", "eggs", "L1"}
+    return required.issubset(set(map(str, df.columns))) and infer_declared_assay(df) == "Egg hatch"
 
 
 def detect_raw_assay_types(df: pd.DataFrame) -> list[str]:
@@ -728,8 +767,10 @@ def prepare_normalized_xy_response(
         response_description = "raw-outcome" if response_direction == "raw_outcome" else "inhibition/affected-response"
         warnings.append(
             f"{int(outside.sum())} normalized {response_description} values fell outside 0-1 after scaling and were retained. "
-            "ARStat fits the imported replicate values without clipping because control normalization, background "
-            "correction, or ordinary replicate variation can produce values below 0% or above 100%."
+            "ARStat does not clip these observations because control normalization, background correction, or ordinary "
+            "replicate variation can produce values below 0% or above 100%. The fitted 4PL asymptotes remain bounded "
+            "to 0-1, so the fitted midpoint can differ from software that allows unconstrained asymptotes when these "
+            "out-of-range observations influence a plateau."
         )
 
     if assay_name == "Motility" and response_direction == "raw_outcome":
@@ -870,6 +911,105 @@ def _fit_one_group(data: pd.DataFrame, dose_col: str, response_col: str, total_c
     raise RuntimeError(last_error or "Curve fit failed.")
 
 
+def _apply_fit_quality_diagnostics(
+    result: FitResult,
+    group_data: pd.DataFrame,
+    dose_col: str,
+    response_col: str,
+) -> None:
+    """Populate fit-level QC diagnostics without changing the fitted parameters.
+
+    These diagnostics are deliberately descriptive rather than hard rejection rules.
+    They identify common situations exposed by external validation and routine EHA
+    spreadsheets: extrapolated midpoints, optimizer parameters on their bounds,
+    normalized observations outside the biological 0--1 response range, and dose
+    series that do not sample the central fitted transition.
+    """
+    clean = group_data[[dose_col, response_col]].dropna().copy()
+    if clean.empty or not result.converged:
+        return
+
+    dose = pd.to_numeric(clean[dose_col], errors="coerce")
+    response = pd.to_numeric(clean[response_col], errors="coerce")
+    valid = dose.notna() & response.notna()
+    dose = dose.loc[valid].astype(float)
+    response = response.loc[valid].astype(float)
+    positive = dose[dose > 0]
+
+    review_flags: list[str] = []
+    notes: list[str] = []
+    if not positive.empty:
+        result.min_positive_dose = float(positive.min())
+        result.max_positive_dose = float(positive.max())
+        result.ic50_within_tested_range = bool(
+            result.min_positive_dose <= result.ic50 <= result.max_positive_dose
+        )
+        if not result.ic50_within_tested_range:
+            review_flags.append(
+                "IC50 is outside the tested positive-dose range and is extrapolated"
+            )
+
+    result.bottom_at_bound = bool(
+        np.isclose(result.bottom, 0.0, atol=1e-6, rtol=0)
+        or np.isclose(result.bottom, 1.0, atol=1e-6, rtol=0)
+    )
+    result.top_at_bound = bool(
+        np.isclose(result.top, 0.0, atol=1e-6, rtol=0)
+        or np.isclose(result.top, 1.0, atol=1e-6, rtol=0)
+    )
+    result.hill_at_bound = bool(
+        np.isclose(result.hill, 0.05, atol=1e-5, rtol=0)
+        or np.isclose(result.hill, 10.0, atol=1e-5, rtol=0)
+    )
+    if result.bottom_at_bound:
+        notes.append("Bottom asymptote is on a fitting bound")
+    if result.top_at_bound:
+        notes.append("Top asymptote is on a fitting bound")
+    if result.hill_at_bound:
+        review_flags.append("Hill slope is on a fitting bound")
+
+    result.observed_response_outside_0_1 = int(((response < 0) | (response > 1)).sum())
+    if result.observed_response_outside_0_1:
+        review_flags.append(
+            f"{result.observed_response_outside_0_1} observed response value(s) are outside 0-1; "
+            "bounded ARStat asymptotes can shift the midpoint relative to an unconstrained 4PL"
+        )
+
+    dose_means = (
+        pd.DataFrame({"dose": dose, "response": response})
+        .groupby("dose", dropna=False)["response"]
+        .mean()
+        .sort_index()
+    )
+    if not dose_means.empty:
+        result.observed_mean_response_min = float(dose_means.min())
+        result.observed_mean_response_max = float(dose_means.max())
+        result.observed_mean_response_span = float(
+            result.observed_mean_response_max - result.observed_mean_response_min
+        )
+
+    fitted_span = result.top - result.bottom
+    if fitted_span > 1e-12 and not dose_means.empty:
+        positive_means = dose_means[dose_means.index > 0]
+        relative = (positive_means - result.bottom) / fitted_span
+        central = relative.between(0.20, 0.80, inclusive="both")
+        result.transition_doses_20_80 = int(central.sum())
+        result.transition_bracketed = bool(result.transition_doses_20_80 > 0)
+        if not result.transition_bracketed:
+            review_flags.append(
+                "No positive tested dose has a mean response within the central 20-80% of the fitted response span"
+            )
+
+    all_flags = review_flags + notes
+    result.fit_qc_flags = "; ".join(all_flags)
+    if review_flags:
+        result.fit_qc_status = "REVIEW"
+    elif notes:
+        result.fit_qc_status = "CHECK"
+    else:
+        result.fit_qc_status = "OK"
+
+
 def fit_dose_response(
     df: pd.DataFrame,
     group_cols: list[str],
@@ -904,6 +1044,8 @@ def fit_dose_response(
                     "; fitted top is below fitted bottom, indicating a decreasing dose-response curve. "
                     "For inhibition/affected-response endpoints this may indicate swapped response columns, wrong assay settings, or poor data quality."
                 )
+
+            _apply_fit_quality_diagnostics(result, group_data, dose_col, response_col)
 
             if n_boot > 0:
                 boot_ic50 = []

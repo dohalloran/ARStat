@@ -1,5 +1,15 @@
 # Changelog
 
+## v1.3.2 — EHA-import integration and fit-QC diagnostics
+
+- Added explicit compatibility/documentation for Elise McKean's browser-based **ARStat EHA Importer** (`https://elisemckean.github.io/eha-import/`). The importer remains a separate formatting/provenance tool; ARStat continues to perform the statistical analysis.
+- Added per-fit QC fields to the IC50 table: tested positive-dose range, `IC50_within_tested_range`, Bottom/Top/Hill bound indicators, count of observed responses outside 0–1, observed mean response span, number of positive doses sampling the central 20–80% of the fitted response span, and an `OK`/`CHECK`/`REVIEW` status with plain-language flags.
+- Added an explicit `REVIEW` warning when an IC50 is extrapolated outside the tested positive-dose range, Hill reaches a fitting bound, normalized observations extend outside 0–1, or the central response transition is not sampled by a positive dose.
+- Strengthened normalized-input messaging: observations below 0% or above 100% remain un-clipped, but ARStat's fitted asymptotes stay bounded to 0–1; this can shift a midpoint relative to unconstrained Prism/drc fits.
+- Clarified in the interface that optimizer convergence is not the same as a well-constrained biological midpoint.
+- Added regression coverage for the EHA Importer output schema and the new fit-QC diagnostics. The suite now defines 48 tests (45 core + 3 Streamlit UI tests).
+- **No change to the 4PL fitting equation, parameter bounds, weighting, zero-dose handling, or existing fitted values.**
+
 ## v1.3.1 — audit fixes (fitted values unchanged)
 
 - **Sample-data provenance correction:** all three bundled `sample_data` examples are now labeled simulated/illustrative workflow demonstrations. Earlier documentation incorrectly described the bundled egg-hatch and larval-development example values as experimental; the empirical validation data remain the archived BCR experiments and published IDEA-ms motility data supplied with the manuscript supplement.

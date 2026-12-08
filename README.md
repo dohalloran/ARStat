@@ -1,4 +1,4 @@
-# ARStat v1.3.1
+# ARStat v1.3.2
 
 [![Tests](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml/badge.svg)](https://github.com/dohalloran/ARStat/actions/workflows/tests.yml)
 [![Streamlit App](https://static.streamlit.io/badges/streamlit_badge_black_white.svg)](https://arstat-jm7varr6fck8uajj4lgs6t.streamlit.app/)
@@ -14,6 +14,15 @@ ARStat supports three assay workflows:
 - **Motility assay**
 
 The app starts from raw assay measurements or normalized XY replicate tables, calculates assay-specific response variables, fits four-parameter dose-response curves, estimates IC50 values, calculates fold-resistance versus a selected reference group, performs exploratory dose-level tests with multiple-testing correction, and exports analysis tables, plots, Excel workbooks, and methods text.
+
+
+## Companion EHA spreadsheet importer
+
+Laboratory egg-hatch workbooks are often organized for human use rather than as one-row-per-well analysis tables. The independent companion **ARStat EHA Importer** developed by Elise McKean converts common wide and stacked EHA spreadsheet layouts into an ARStat-ready raw-count CSV while preserving the original egg and L1 counts:
+
+[https://elisemckean.github.io/eha-import/](https://elisemckean.github.io/eha-import/)
+
+The importer runs in the browser, records mapping/correction decisions, and exports the columns ARStat already recognizes (`assay`, `group`, `drug`, `dose`, `unit`, `replicate`, `eggs`, `L1`). ARStat remains the analysis tool; the importer is a separate formatting/provenance utility. Users should review the importer's mapping report before analysis.
 
 ## Bundled sample data
 
@@ -126,7 +135,7 @@ Benchmark outputs are written to `benchmarks/`. Example validation outputs are w
 ## Important statistical notes
 
 - **Zero-dose controls:** zero-dose observations keep dose = 0 in all exported tables. Because log10(0) is undefined, the 4PL model evaluates them at one-tenth of the smallest positive dose in the fitted group, and plots show them at a symbolic left-edge tick labelled `0`.
-- **Model constraints:** the lower and upper asymptotes are constrained to 0–1 (on the inhibition scale), the Hill slope to 0.05–10, and log10(IC50) to within 3 decades of the tested positive doses. Check the IC50 table for estimates that sit on a bound.
+- **Model constraints and fit QC:** the lower and upper asymptotes are constrained to 0–1 (on the inhibition scale), the Hill slope to 0.05–10, and log10(IC50) to within 3 decades of the tested positive doses. The IC50 table now reports whether the midpoint lies inside the tested positive-dose range, whether Bottom/Top/Hill sit on a fitting bound, whether normalized observations extend outside 0–1, and whether any positive dose samples the central 20–80% of the fitted response span. `REVIEW` flags require inspection; `CHECK` denotes an asymptote on a bound without another major QC condition.
 - **Bootstrap confidence intervals:** percentile intervals from resampling replicate rows within each fitted curve. They ignore plate, day, and experiment structure. In simulations (`scripts/simulate_bootstrap_coverage.py`; 120 data sets per design), nominal 95% intervals contained the true IC50 in 91–92% of data sets with 3–6 wells per concentration, so treat them as approximate.
 - **IC50 interpretation:** IC50 is the midpoint between the fitted lower and upper asymptotes of the four-parameter logistic model. If the fitted maximum response is below 100%, IC50 is not necessarily the dose giving 50% absolute response.
 - **Motility interpretation:** the reported value is a motility-inhibition IC50 under the selected activity definition, exposure time, parasite stage, and normalization. It should not be interpreted automatically as a lethal concentration.

@@ -20,6 +20,7 @@ from arstat_core import (
     infer_declared_assay,
     is_id_like_column,
     looks_like_normalized_xy,
+    looks_like_eha_importer_output,
     xy_repeated_dose_rows,
     fit_dose_response,
     four_parameter_logistic,
@@ -702,3 +703,108 @@ def test_missing_motility_control_error_names_groups_even_with_blank_labels():
         assert "Missing groups" in str(exc) and "nan" in str(exc)
     else:
         raise AssertionError("A group without a zero-dose control should raise ValueError.")
+
+
+# ---------------------------------------------------------------------------
+# v1.3.2 regression tests
+# ---------------------------------------------------------------------------
+
+def test_eha_importer_ready_schema_maps_to_raw_egg_hatch():
+    # Mirrors the columns exported by https://elisemckean.github.io/eha-import/.
+    df = pd.DataFrame(
+        {
+            "experiment_id": ["run1"] * 4,
+            "assay": ["egg_hatch"] * 4,
+            "species": ["Ancylostoma caninum"] * 4,
+            "group": ["BCR"] * 4,
+            "drug": ["thiabendazole"] * 4,
+            "dose": [0, 0.5, 5, 50],
+            "unit": ["uM"] * 4,
+            "replicate": [1, 1, 1, 1],
+            "eggs": [5, 8, 35, 60],
+            "L1": [55, 52, 25, 0],
+        }
+    )
+    assert infer_declared_assay(df) == "Egg hatch"
+    assert detect_raw_assay_types(df) == ["Egg hatch"]
+    assert looks_like_eha_importer_output(df)
+    assert suggest_count_columns(df.columns, "Egg hatch") == ("L1", "eggs")
+    assert detect_long_form_layout(df) is not None
+
+
+def test_fit_qc_reports_out_of_range_normalized_values_and_bounds():
+    wide = pd.DataFrame(
+        {
+            "Dose": [0, 1, 10, 100, 1000],
+            "Rep1": [110, 105, 80, 40, 5],
+            "Rep2": [108, 103, 78, 38, 4],
+            "Rep3": [112, 104, 82, 42, 6],
+        }
+    )
+    prepared, warnings = prepare_normalized_xy_response(
+        wide,
+        dose_col="Dose",
+        replicate_cols=["Rep1", "Rep2", "Rep3"],
+        assay_name="Egg hatch",
+        value_scale="percent",
+    )
+    assert any("bounded to 0-1" in w and "unconstrained asymptotes" in w for w in warnings)
+    summary, _ = fit_dose_response(prepared, ["drug", "strain"])
+    row = summary.iloc[0]
+    assert row["observed_response_outside_0_1"] == 6
+    assert bool(row["bottom_at_bound"])
+    assert bool(row["top_at_bound"])
+    assert row["fit_qc_status"] == "REVIEW"
+    assert "bounded ARStat asymptotes can shift the midpoint" in row["fit_qc_flags"]
+
+
+def test_fit_qc_flags_extrapolated_midpoint_and_unsampled_transition():
+    wide = pd.DataFrame(
+        {
+            "Dose": [0, 1, 10, 100],
+            "Rep1": [100, 100, 100, 99],
+            "Rep2": [100, 100, 100, 99],
+            "Rep3": [100, 100, 100, 99],
+        }
+    )
+    prepared, _ = prepare_normalized_xy_response(
+        wide,
+        dose_col="Dose",
+        replicate_cols=["Rep1", "Rep2", "Rep3"],
+        assay_name="Egg hatch",
+        value_scale="percent",
+    )
+    summary, _ = fit_dose_response(prepared, ["drug", "strain"])
+    row = summary.iloc[0]
+    assert not bool(row["IC50_within_tested_range"])
+    assert row["IC50"] > row["max_positive_dose"]
+    assert row["transition_doses_20_80"] == 0
+    assert not bool(row["transition_bracketed"])
+    assert row["fit_qc_status"] == "REVIEW"
+    assert "outside the tested positive-dose range" in row["fit_qc_flags"]
+    assert "central 20-80%" in row["fit_qc_flags"]
+
+
+def test_fit_qc_good_curve_is_ok():
+    wide = pd.DataFrame(
+        {
+            "Dose": [0, 1, 3, 10, 30, 100],
+            "Rep1": [98, 94, 78, 48, 20, 8],
+            "Rep2": [97, 92, 75, 50, 22, 7],
+            "Rep3": [99, 93, 77, 46, 19, 9],
+        }
+    )
+    prepared, _ = prepare_normalized_xy_response(
+        wide,
+        dose_col="Dose",
+        replicate_cols=["Rep1", "Rep2", "Rep3"],
+        assay_name="Egg hatch",
+        value_scale="percent",
+    )
+    summary, _ = fit_dose_response(prepared, ["drug", "strain"])
+    row = summary.iloc[0]
+    assert bool(row["IC50_within_tested_range"])
+    assert row["transition_doses_20_80"] >= 1
+    assert bool(row["transition_bracketed"])
+    assert row["fit_qc_status"] == "OK"
+    assert row["fit_qc_flags"] == ""

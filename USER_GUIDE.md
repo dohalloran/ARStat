@@ -26,12 +26,29 @@ Use one of the bundled hookworm-style examples or upload a CSV/XLSX file. Choose
 
 All three bundled examples are simulated/illustrative workflow demonstrations rather than empirical validation datasets. The motility example is generated from a known four-parameter logistic model; the egg hatch and larval development examples are hookworm-style synthetic count datasets. Selecting an example locks **Assay type** and the dose unit to match that file.
 
+### Messy egg-hatch spreadsheets
+
+If an EHA workbook is organized in laboratory-friendly blocks rather than one row per well, use the companion **ARStat EHA Importer** first: <https://elisemckean.github.io/eha-import/>. It recognizes common wide and stacked EHA layouts, preserves raw egg/L1 counts, records corrections and exclusions, and exports `eha_arstat_ready.csv`. That file opens in ARStat as raw egg-hatch data with `group`, `drug`, `dose`, `replicate`, `eggs`, and `L1` mapped automatically. Review the importer's mapping report before fitting. The importer formats data; it does not replace ARStat's analysis.
+
 ARStat inspects each upload before analysis:
 
 - Long-form files (one row per replicate or well) are always analyzed as raw assay measurements, and the normalized XY option is disabled. ARStat recognizes these from assay-specific columns (`L1`/`eggs`, `developed`/`undeveloped`, `motility`) or from a `replicate` or `well` column, so a motility file with a differently named measurement column (for example `thrashes`) is still handled correctly.
 - Wide tables with two or more `Rep1`, `Rep2`, … (or `Y1`, `Y2`, …) columns open in the normalized XY layout automatically.
 - A single value in a `unit` column (for example `uM` or `nM`) sets and locks the displayed dose unit.
 - The **Run ARStat** button stays disabled until blocking problems are fixed. These include non-numeric or negative doses, negative counts, proportions entered in count columns, mixed dose units, duplicate column headers, more than one assay in a file, an assay column that disagrees with the measurement columns, and XY tables in which a dose repeats within the same group.
+
+
+### Fit-quality diagnostics
+
+After fitting, the IC50 table contains descriptive QC fields in addition to the model parameters. These diagnostics do **not** change the fit:
+
+- `IC50_within_tested_range`: whether the midpoint lies between the smallest and largest positive tested doses.
+- `bottom_at_bound`, `top_at_bound`, `hill_at_bound`: whether a fitted parameter is on one of ARStat's bounds.
+- `observed_response_outside_0_1`: number of fitted response observations outside the biological 0–1 range. This is especially relevant for control-normalized data that exceed 100% or fall below 0%. ARStat retains those observations but keeps fitted asymptotes bounded to 0–1, so the midpoint can differ from an unconstrained Prism/drc fit.
+- `transition_doses_20_80`: number of positive doses whose mean response falls within the central 20–80% of the fitted asymptote span. A value of 0 means the transition is sparsely sampled.
+- `fit_qc_status`: `OK`, `CHECK`, or `REVIEW`. `CHECK` means only a fitted asymptote is on a bound; `REVIEW` means the midpoint is extrapolated, Hill is on a bound, observations extend outside 0–1, or no positive dose samples the central transition.
+
+`converged = True` means the nonlinear optimizer found a solution; it does not guarantee that the biological midpoint is well constrained. Inspect the curve whenever `fit_qc_status` is not `OK`.
 
 ### Raw motility layout
 

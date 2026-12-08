@@ -33,6 +33,7 @@ from arstat_core import (
     is_id_like_column,
     is_xy_replicate_column,
     looks_like_normalized_xy,
+    looks_like_eha_importer_output,
     mostly_numeric,
     normalize_dose_unit,
     read_table_bytes,
@@ -266,6 +267,7 @@ def make_method_text(
         f"{', '.join(group_cols)} using a four-parameter logistic model. IC50 values were estimated "
         "as the midpoint between the fitted lower and upper asymptotes of the model; therefore, IC50 is relative to the fitted response range and is not necessarily the dose giving 50% absolute response when the fitted top or bottom differs from 100% or 0%. "
         "The asymptotes were constrained to 0-1 and the Hill slope to 0.05-10, and zero-dose observations were evaluated at one-tenth of the lowest positive dose because log10(0) is undefined. "
+        "Fit-level QC diagnostics identified midpoints outside the tested positive-dose range, parameters on fitting bounds, normalized observations outside 0-1, and dose series that did not sample the central 20-80% of the fitted response span; these diagnostics were treated as review flags rather than automatic fit exclusions. "
         f"{bootstrap_sentence}"
         "Fold resistance was calculated by dividing each IC50 estimate by the IC50 of the user-selected susceptible/reference group. "
         f"{test_sentence}"
@@ -449,6 +451,12 @@ if page == "How to / user guide":
     st.stop()
 
 st.sidebar.header("1. Data")
+st.sidebar.markdown(
+    "**Messy egg-hatch workbook?** "
+    "[ARStat EHA Importer](https://elisemckean.github.io/eha-import/) converts common laboratory "
+    "spreadsheet layouts to an ARStat-ready raw-count CSV. The importer runs locally in the browser "
+    "and preserves the original counts for analysis."
+)
 source = st.sidebar.radio(
     "Data source",
     ["Use example data", "Upload CSV"],
@@ -503,6 +511,11 @@ else:
     example_assay_locked = False
 
     preview_df, _ = drop_entirely_empty_columns(df)
+    if looks_like_eha_importer_output(preview_df):
+        st.sidebar.success(
+            "Detected ARStat EHA Importer output. Raw egg-hatch columns will map automatically; "
+            "confirm the group, drug, dose, replicate, eggs, and L1 selections before running."
+        )
     preliminary_raw_assays = detect_raw_assay_types(preview_df)
     long_form_reason = detect_long_form_layout(preview_df)
     if preliminary_raw_assays or long_form_reason:
@@ -1156,8 +1169,10 @@ def compute_arstat_results():
         "IC50 values are estimated from the fitted dose-response curve and represent the dose corresponding to the midpoint between the fitted lower and upper asymptotes. Therefore, if the maximum fitted response is below 100%, the IC50 is not necessarily the dose producing an absolute 50% response."
     )
     statistical_notes.append(
-        "Check the IC50 table for estimates on a parameter bound (bottom or top at 0 or 1, Hill slope at 0.05 or 10). "
-        "A Hill slope of 10 usually means no tested concentration falls inside the response transition, so the midpoint is poorly determined."
+        "The IC50 table includes automatic fit-QC diagnostics for an IC50 outside the tested positive-dose range, "
+        "parameters on fitting bounds, observations outside the 0-1 response range, and absence of a positive dose "
+        "within the central 20-80% of the fitted response span. These are review flags rather than automatic fit rejections. "
+        "Optimizer convergence alone does not establish that an IC50 is biologically well constrained."
     )
     if n_boot > 0:
         statistical_notes.append(
@@ -1187,6 +1202,15 @@ def compute_arstat_results():
                 "the response columns or response direction are reversed. A complemented response can produce nearly "
                 "the same IC50 midpoint, so do not interpret this IC50 until the mapping is corrected. Technical detail: "
                 f"{row['message']}"
+            )
+
+    if {"fit_qc_status", "fit_qc_flags"}.issubset(fit_summary.columns):
+        qc_review = fit_summary.loc[fit_summary["fit_qc_status"].astype(str).eq("REVIEW")]
+        for _, row in qc_review.iterrows():
+            label = ", ".join(str(row[col]) for col in group_cols)
+            all_warnings.append(
+                f"{label}: fit QC review — {row['fit_qc_flags']}. "
+                "Optimizer convergence does not by itself mean that the biological midpoint is well constrained."
             )
 
     dose_summary = summarize_by_dose(
@@ -1363,6 +1387,12 @@ def render_arstat_results(results: dict):
     st.image(results["plot_png"], caption=plot_caption)
 
     st.markdown("### IC50 estimates")
+    st.caption(
+        "fit_qc_status = CHECK means only a fitted asymptote is on a bound. REVIEW means ARStat found a stronger "
+        "condition that deserves inspection (for example an extrapolated IC50, Hill on a fitting bound, out-of-range "
+        "normalized observations, or a sparsely sampled transition). The fit may still be useful; neither status is an "
+        "automatic rejection."
+    )
     st.dataframe(results["fit_summary"], width='stretch')
 
     if results["rr_message"]:
@@ -1475,4 +1505,4 @@ if stored_config != current_config:
 if stored_results is not None:
     render_arstat_results(stored_results)
 
-st.caption("ARStat v1.3.1. Bundled examples are simulated/illustrative workflow demonstrations; downloads reuse stored results.")
+st.caption("ARStat v1.3.2. Bundled examples are simulated/illustrative workflow demonstrations; downloads reuse stored results.")
